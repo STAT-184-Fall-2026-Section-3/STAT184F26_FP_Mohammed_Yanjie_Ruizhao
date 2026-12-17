@@ -1,0 +1,461 @@
+---
+title: "STAT 184 Final Project Report"
+author:
+  - "Yanjie Zheng"
+  - "RuiZhao Hu"
+  - "Mohammed Mahmoud Yasseen"
+format: 
+  pdf:
+    toc: true
+    number-sections: true
+execute:
+  echo: false
+  warning: false
+  message: false
+editor: visual
+---
+
+# Introduction
+
+## Context
+
+In the worldwide soccer games such as the Premier League, there is a question that is always discussed by fans and data analysts: Will the team with the best statistics ultimately lift the championship trophy? In this project, our team will compare the theoretical champion based on the team-level statistics and the actual winning team in World Cup 2026.
+
+Our analysis based on the following 2 core questions:
+
+1.   Outcome-Related: To what extent does the team's initial seeding influence the probability of it reaching finals?
+2.  Performance-Related: How accurate does expected goals explain actual tournament and goals efficiency through matches along with the relation between effeciency and teams' success?
+
+The analysis applies only to this dataset
+
+# Importing Libraris & Datasets
+
+## Libraries Used
+
+```{r}
+#| label: load-packages
+# Loading packages needed for analysis
+library(countrycode)
+library(dplyr) 
+library(tidyr)
+library(readr)
+library(ggplot2)
+library(tidyverse)
+library(stringr)
+library(knitr)
+library(kableExtra)
+```
+
+## DataSets
+
+```{r}
+#| label: load-data
+
+# Importing datasets
+
+## Teams dataset
+teams <- read.csv("teams.csv")
+View(teams)
+summary(teams) ## getting descriptive statistics about data
+glimpse(teams)
+## FIFA Ranking Dataset
+fifa_ranking <- read.csv("fifa_ranking.csv")
+View(fifa_ranking)
+summary(fifa_ranking)   ## getting descriptive statistics about data
+glimpse(fifa_ranking)
+## Teams Stats dataset
+team_key_stats <- read.csv("team_key_stats.csv")
+View(team_key_stats) 
+summary(team_key_stats) ## getting descriptive statistics about data
+glimpse(team_key_stats)
+## attempts at goal
+attemps_at_goal <- read.csv("attempts_at_goal.csv")
+View(attemps_at_goal)
+summary(attemps_at_goal)
+glimpse(attemps_at_goal)
+```
+
+Each dataset records competition information at different levels: 1. team.csv: contain the basic information of 48 partcipating national teams 2. fifa_ranking.csv: Listing the FIFA rankings of each national team before the World Cup 2026, which are used to determine the seeding groups 3. team_key_stats.csv: Recording the various statistical metrics for each team in every match of the entire tournament 4. attempts_at_goal.csv: Records information related to a single shot on goal
+
+# Data Wrangling & Metric development
+
+## Resetting the FIFA Rankings and Seedings
+
+In the original dataset fifa_ranking.csv, the RK column contains both the current ranking and information on ranking changes due to web scrapping inflexibility and thus causes the entire column to be saved as text. Our team first extract the columns "Team" and "RK" and rename "RK" to "Initial_rank" for sake of familiarity to audience. Use separate_wider_delim() to split the initial ranking by spaces and convert them to numeric values; Then use 'case_when' to match the final tournament rankings('Final_rank') to the 48 participating teams, and divide them into four seed groups based on their initial rankings, which is relatable to the first research question that is outcome-related.
+
+```{r}
+#| label: clean-fifa-ranking
+# EDA & Data wrangling
+## Cleaning FIFA ranking table
+### Wrangling
+clean_rank <- fifa_ranking %>%
+  select(Team,RK)%>%  # subsetting needed columns
+  rename(Initial_rank = RK) %>% # changing RK to intial rank for familiarity
+  
+  separate_wider_delim(cols = Initial_rank,
+                       delim = " ",   ## Separating excess numbers by space
+                       names = 'Initial_rank',
+                       too_many = 'drop') %>%
+  mutate(Initial_rank = as.numeric(Initial_rank)) %>% # Having variable as a numreic type
+  mutate(Final_rank= case_when(  # manually adding final standing as there was no source :(
+    Team == "ESP" ~ 1,
+    Team == "ARG" ~ 2,
+    Team == "ENG" ~ 3 ,
+    Team == "FRA" ~ 4,
+    Team == "NOR" ~ 5,
+    Team == "BEL" ~ 6,
+    Team == "MAR" ~ 7,
+    Team ==  "SUI" ~ 8,
+    Team == "MEX" ~ 9,
+    Team == "COL" ~ 10,
+    Team == "BRA" ~ 11,
+    Team == "USA" ~ 12,
+    Team == "POR" ~ 13,
+    Team == "CAN" ~ 14,
+    Team == "EGY" ~ 15,
+    Team =="PAR" ~ 16,
+    Team == "NED" ~ 17,
+    Team == "GER" ~ 18,
+    Team == "CIV" ~ 19,
+    Team == "CRO" ~ 20,
+    Team == "JPN" ~ 21,
+    Team == "AUS" ~ 22,
+    Team == "COD" ~ 23,
+    Team == "GHA" ~ 24,
+    Team == "ECU" ~ 25,
+    Team == "RSA" ~ 26,
+    Team == "SWE" ~ 27,
+    Team == "AUT" ~ 28,
+    Team == "BIH" ~ 29,
+    Team == "ALG" ~ 30,
+    Team == "SEN" ~ 31,
+    Team == "CPV" ~ 32,
+    Team == "IRN" ~ 33,
+    Team == "KOR" ~ 34,
+    Team == "TUR" ~ 35,
+    Team == "SCO" ~ 36,
+    Team == "URU" ~ 37,
+    Team == "KSA" ~ 38,
+    Team == "CZE" ~ 39,
+    Team == "NZL" ~ 40,
+    Team == "QAT" ~ 41,
+    Team ==  "CUW" ~ 42,
+    Team == "PAN" ~ 43,
+    Team == "JOR" ~ 44,
+    Team == "HAI" ~ 45,
+    Team == "UZB" ~ 46,
+    Team == "TUN" ~ 47,
+    Team == "IRQ" ~ 48
+  ))
+### Filtering
+clean_rank <- clean_rank |>
+  select(Team,Initial_rank,Final_rank) |>
+  arrange(Team,Final_rank) |> ## arranging columns order in terms of team then final rank
+  filter(!is.na(Final_rank)) |>  # removing teams that did not participate
+  mutate(                        # categorizing teams into 5 groups
+    seed_group = case_when(
+      Initial_rank >= 1  & Initial_rank <= 12 ~ "Seeds 1-12",
+      Initial_rank >= 13 & Initial_rank <= 24 ~ "Seeds 13-24",
+      Initial_rank >= 25 & Initial_rank <= 36 ~ "Seeds 25-36",
+      Initial_rank >= 37 & Initial_rank <= 48 ~ "Seeds 37-48",
+      TRUE ~ 'Unseeded')
+  )
+
+
+### Joining clean rank and fifa ranking tables 
+
+clean_rank <- clean_rank %>%
+  left_join(
+    fifa_ranking,
+    by = c("Team" = "Team") # Joining on the mutual column
+  )
+View(clean_rank)
+write.csv(clean_rank,'clean_rank.csv')
+
+glimpse(clean_rank)  ## getting brief summary about data
+summary(clean_rank)
+
+
+```
+
+## Analyzing the statistics from match and joining multiple tables
+
+In the team_key_stats.csv, every match includes not only the 2 competing teams but also a row for neutral statistics team_id=="CONTEST", and some metrcis combine 2 numbers into asingle string. By filtering out the neutral row, use regular expressions to extract the main value and the value in parentheses separately to aggregate each team's performance per game. Finally use 'left_join()' to combine the 4 tables into a single wide table for analysis.
+
+```{r}
+#| label: wrangle-and-join
+## Wrangling key stats 
+team_stats_wide <- team_key_stats %>%
+  filter(team_id != "CONTEST") %>% # removing teams with consent row
+  select(match_id, team, team_id, metric, value) %>% # subsetting
+  pivot_wider(
+    names_from  = metric,
+    values_from = value
+  )
+
+View(team_stats_wide) ## getting brief summary about data
+glimpse(team_stats_wide)
+summary(team_stats_wide)
+
+d <- team_key_stats %>% filter(team_id != "CONTEST")
+View(d) # 32 entries / match for 2 team --> having 16 metric per
+
+
+main_vals <- d %>%
+  transmute(team, match_id,
+            metric = str_remove(metric, "\\s*\\(.*\\)"),
+            v = parse_number(raw))
+
+
+bracket_vals <- d %>%    # number in brackets only and removing excess
+  filter(str_detect(raw, "\\(")) %>%
+  transmute(team, match_id,  # creating new columns while keeping some of the selected as well
+            metric = paste(str_remove(metric, "\\s*\\(.*\\)"), "-",
+                           str_extract(metric, "(?<=\\().*(?=\\))")),
+            v = as.numeric(str_extract(raw, "(?<=\\()[0-9.]+(?=\\))")))
+
+country_avg_stats <- bind_rows(main_vals, bracket_vals) %>% #c stacking main_vals over bracket_vals
+  group_by(country = team, metric) %>% # country constituting a case
+  summarize(avg = round(mean(v, na.rm = TRUE), 2), .groups = "drop") %>%
+  pivot_wider(names_from = metric, values_from = avg, names_prefix = "avg_")
+
+
+country_avg_stats <- country_avg_stats |>
+  mutate(
+    xG_difference = avg_Goals - avg_xG,
+    efficiency = avg_Goals / `avg_Attempts at Goal - On Target`,
+    efficiency = round(efficiency, 2))
+write_csv(country_avg_stats, "country_avg_stats.csv") # Saving new dataset locally
+View(country_avg_stats)
+glimpse(country_avg_stats)
+summary(country_avg_stats)
+```
+
+# Exploratory Data Analysis
+
+## The Relationship Between Pre-Tournament Seeding and Final Tournament Rankings
+
+First, our team will examine the extent to which FIFA's pre-tournament seeding reflects a team's offensive output level and ultimate progress in the World Cup
+
+```{r}
+#| label: seed-summary-table
+# summarize standing and average performance by pre-tournament seed group
+seed_summary <- master_team_df %>%
+  group_by(seed_group) %>%
+  summarize(
+    Teams = n(),
+    `Median Final Rank` = median(Final_rank, na.rm = TRUE),
+    `Mean Avg Goals` = mean(avg_Goals, na.rm = TRUE),
+    `Mean Avg xG` = mean(avg_xG, na.rm = TRUE),
+    `Mean Possession (%)` = mean(avg_Possession, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+seed_summary %>%
+  kable(digits = 2) %>%
+  kable_classic()
+```
+
+```{r}
+#| label: fig-seed-boxplot
+#| fig-cap: "Final Tournament Standing by Pre-Tournament FIFA Seed Group"
+#| fig-alt: "Boxplot comparing final tournament standings across four pre-tournament FIFA seed groups. Seeds 1-12 cluster near the top rankings, while Seeds 37-48 cluster near the bottom."
+#| fig-width: 7
+#| fig-height: 4
+#| fig-pos: "H"
+
+# boxplot of final standing across seed groups (1 = champion at top)
+ggplot(master_team_df, aes(x = seed_group, y = Final_rank, fill = seed_group)) +
+  geom_boxplot(alpha = 0.8) +
+  scale_y_reverse() +
+  labs(
+    title = "Final Tournament Standing by Pre-Tournament Seed Group",
+    x = "Pre-Tournament Seed Group",
+    y = "Final Standing (1 = Champion)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+As shown in @fig-seed-boxplot, the FIFA rankings before the World Cup and the final tournament standings represent a clear stepwise correlation. The median final ranking for teams in the first seed group was `r round(median(master_team_df$Final_rank[master_team_df$seed_group == "Seeds 1-12"], na.rm = TRUE), 1)`. The first seed group also had higher average xG and possession than the lower seed groups.
+
+## Comparing Expected Goals (xG) and Actual Scoring Performance of the Eight Quarterfinal Teams
+
+To examine how well the strongest teams converted their scoring opportunities, we compare the eight teams that reached the quarterfinal stage. In this report, the eight quarterfinal teams are identified as the teams with the eight highest final tournament positions in the cleaned ranking data (Final_rank 1 through 8). We compare each team's total expected goals (xG) with its actual goals. The difference between actual goals and xG helps show whether a team scored above or below the level suggested by the quality of its chances. A positive difference indicates that the team scored more goals than its xG, while a negative difference indicates that it scored fewer.
+
+Expected goals estimate the probability that a shot will become a goal based on characteristics of the chance. Because xG measures chance quality rather than the final result, it is useful for comparing the opportunities a team created with the goals it actually scored (Opta Analyst, 2023).
+
+```{r}
+#| label: quarterfinal-xg-table
+# Select the eight highest-finishing teams and compare goals with xG
+quarterfinal_teams <- master_team_df %>%
+  filter(!is.na(Final_rank), Final_rank <= 8) %>%
+  mutate(
+    actual_goals = total_goals,
+    expected_goals = total_xG,
+    goals_minus_xG = round(actual_goals - expected_goals, 2),
+    conversion_vs_xG = if_else(
+      expected_goals > 0,
+      round(actual_goals / expected_goals * 100, 1),
+      NA_real_
+    )
+  ) %>%
+  arrange(Final_rank) %>%
+  select(
+    Team = team_id,
+    `Final Rank` = Final_rank,
+    `Actual Goals` = actual_goals,
+    `Expected Goals (xG)` = expected_goals,
+    `Goals - xG` = goals_minus_xG,
+    `Goals as % of xG` = conversion_vs_xG
+  )
+
+quarterfinal_teams %>%
+  kable(digits = 2,
+        caption = "Actual Goals and Expected Goals for the Eight Highest-Finishing Teams") %>%
+  kable_classic()
+```
+
+```{r}
+#| label: fig-quarterfinal-xg-comparison
+#| fig-cap: "Actual Goals Compared with Expected Goals for the Eight Highest-Finishing Teams"
+#| fig-width: 8
+#| fig-height: 5
+
+quarterfinal_plot_data <- quarterfinal_teams %>%
+  select(Team, `Actual Goals`, `Expected Goals (xG)`) %>%
+  pivot_longer(
+    cols = c(`Actual Goals`, `Expected Goals (xG)`),
+    names_to = "Measure",
+    values_to = "Goals"
+  )
+
+ggplot(quarterfinal_plot_data,
+       aes(x = reorder(Team, Goals), y = Goals, fill = Measure)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  labs(
+    title = "Actual Goals vs. Expected Goals",
+    x = "Team",
+    y = "Tournament Goals",
+    fill = "Measure"
+  ) +
+  theme_minimal()
+```
+
+The table and figure compare the scoring output of the eight highest-finishing teams. Teams with a positive goals-minus-xG value converted their chances at a rate above the model's expectation, while teams with a negative value finished below expectation. The percentage measure provides another way to interpret the difference: a value above 100% means actual goals were greater than xG, and a value below 100% means actual goals were lower than xG. These differences do not necessarily mean that one team played better overall. They may also reflect finishing skill, goalkeeping, shot placement, defensive pressure, and the natural variation that occurs in a relatively low-scoring sport.
+
+## Actual Scoring Efficiency and the Difference from the Theoretical Champion
+
+Next, we compare the actual tournament champion with the team that would be selected as the theoretical champion, from seeding which is ARG, using total expected goals. For this analysis, the theoretical champion is defined as the team with the highest cumulative xG in the dataset. This is a simplified statistical definition: it identifies the team that generated the greatest total expected scoring value, not necessarily the team with the best defense or the highest probability of winning the tournament.
+
+We also calculate scoring efficiency as actual goals divided by expected goals. A value above 1.00 means a team scored more goals than its xG, while a value below 1.00 means it scored fewer. The goals-minus-xG measure shows the size of this difference in goal units.
+
+```{r}
+#| label: theoretical-champion-analysis
+# Calculate scoring efficiency for every team
+team_efficiency <- master_team_df %>%
+  filter(!is.na(total_goals), !is.na(total_xG)) %>%
+  mutate(
+    goals_minus_xG = round(total_goals - total_xG, 2),
+    scoring_efficiency = if_else(
+      total_xG > 0,
+      round(total_goals / total_xG, 3),
+      NA_real_
+    )
+  )
+
+# Actual champion: the team with the best final tournament rank
+actual_champion <- team_efficiency %>%
+  filter(Final_rank == min(Final_rank, na.rm = TRUE)) %>%
+  slice(1)
+
+# Theoretical champion: the team with the highest cumulative xG
+theoretical_champion <- team_efficiency %>%
+  filter(total_xG == max(total_xG, na.rm = TRUE)) %>%
+  slice(1)
+
+champion_comparison <- bind_rows(
+  actual_champion %>% mutate(Champion_Type = "Actual Champion"),
+  theoretical_champion %>% mutate(Champion_Type = "Theoretical Champion (Highest xG)")
+) %>%
+  select(
+    Champion_Type,
+    Team = team_id,
+    `Final Rank` = Final_rank,
+    `Actual Goals` = total_goals,
+    `Total xG` = total_xG,
+    `Goals - xG` = goals_minus_xG,
+    `Scoring Efficiency` = scoring_efficiency
+  )
+
+champion_comparison %>%
+  mutate(
+    Champion_Type = recode(
+      Champion_Type,
+      "Theoretical Champion (Highest xG)" = "Highest-xG Team"
+    )
+  ) %>%
+  rename(
+    Type = Champion_Type,
+    Rank = `Final Rank`,
+    Goals = `Actual Goals`,
+    xG = `Total xG`,
+    `Goals - xG` = `Goals - xG`,
+    Efficiency = `Scoring Efficiency`
+  ) %>%
+  kable(
+    digits = 2,
+    booktabs = TRUE,
+    align = "lrrrrrr",
+    caption = "Actual Champion Compared with the Highest-xG Team"
+  ) %>%
+  kable_styling(
+    latex_options = c("hold_position", "scale_down"),
+    font_size = 8,
+    full_width = FALSE
+  )
+```
+
+```{r}
+#| label: fig-goals-xg-efficiency
+#| fig-cap: "Actual Goals and Expected Goals Across All Teams"
+#| fig-width: 8
+#| fig-height: 6
+
+team_efficiency %>%
+  ggplot(aes(x = total_xG, y = total_goals, label = team_id)) +
+  geom_point(aes(color = scoring_efficiency), size = 2.5, alpha = 0.85) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed") +
+  geom_text(check_overlap = TRUE, nudge_y = 0.25, size = 2.8) +
+  scale_color_gradient(low = "steelblue", high = "darkred") +
+  labs(
+    title = "Actual Goals Compared with Total Expected Goals",
+    x = "Total Expected Goals (xG)",
+    y = "Total Actual Goals",
+    color = "Goals / xG"
+  ) +
+  theme_minimal()
+```
+
+The dashed line in the figure represents equal actual goals and expected goals. Points above the line represent teams that scored more than their xG, while points below the line represent teams that scored less. The distance from the line indicates the size of the difference. This visualization helps separate the ability to create high-quality chances from the ability to finish those chances.
+
+The comparison between the actual champion and the theoretical champion illustrates why expected goals should not be treated as a direct prediction of the tournament winner. A team can create the greatest cumulative xG but fail to win the championship because tournament results also depend on finishing, defending, goalkeeping, opponent strength, and the timing of goals. Conversely, the actual champion may win despite having a lower xG total if it converts chances efficiently or performs especially well in decisive matches.
+
+In this project, the actual champion was `r actual_champion$team_id[1]`, while the team with the highest cumulative xG was `r theoretical_champion$team_id[1]`. And surprisingly, the theoritical winner due to our first research question is `r clean_rank$country[clean_rank$Initial_rank == 1]` The difference between these two teams shows whether the team that generated the most expected scoring opportunities was also the team that finished first. The actual champion's scoring efficiency was `r round(actual_champion$scoring_efficiency[1], 2)`, compared with `r country_avg_stats$avg_xG[country_avg_stats$country == "Argentina"]` for the highest-xG team. These values should be interpreted as descriptive comparisons rather than proof that xG alone determines tournament success.
+
+# Conclusion
+
+This project examined the relationship between pre-tournament FIFA seeding, final tournament performance, expected goals, and actual scoring. The seed-group analysis provides a way to assess whether teams that entered the tournament with stronger FIFA rankings also tended to finish in better positions. The comparison of actual goals and xG for the eight highest-finishing teams then shows that creating scoring opportunities and converting those opportunities are two different parts of offensive performance.
+
+The xG analysis is especially useful because it gives context to the number of goals scored. A team that scores more than its xG has converted chances at a higher rate than the model's average expectation, while a team that scores less than its xG may have missed opportunities or faced strong goalkeeping. However, a positive or negative xG difference should not be interpreted as a complete measure of team quality. It does not include every aspect of soccer, such as defensive organization, injuries, tactical decisions, or the strength of each opponent.
+
+Finally, comparing the actual champion with the theoretical champion based on cumulative xG demonstrates the difference between statistical performance and tournament results. The team with the highest xG may not win the tournament, because the championship is determined by actual match outcomes rather than expected values. Overall, FIFA rankings and xG provide useful information for understanding team strength and scoring performance, but neither measure can fully explain or predict the outcome of a World Cup. Using several statistics together gives a more balanced understanding of why teams succeed.
+
+# References
+
+Opta Analyst. (2023, August 8). *What is expected goals (xG)?* https://theanalyst.com/articles/what-is-expected-goals-xg
+
+Fédération Internationale de Football Association. (n.d.). *FIFA/Coca-Cola men's world ranking*. https://www.fifa.com/fifa-world-ranking/men
+
+Course-provided datasets. (n.d.). *teams.csv; fifa_ranking.csv; team_key_stats.csv; attempts_at_goal.csv*. Dataset files supplied for the STAT 184 final project.
